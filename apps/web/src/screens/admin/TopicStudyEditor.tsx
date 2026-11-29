@@ -1,25 +1,27 @@
+import { buildTopicStudyPrompt, emptyStudy, emptyTheory } from './topicStudyPrompt';
 import { useState } from 'react';
-import { BILINGUAL_TOPIC_INSTRUCTION, CHATMD_TABLE_INSTRUCTION, topicStudyInstructions, topicStudyImportSchema, topicStudyPatchSchema,
-  type CurriculumTopic, type ExplanationLanguage, type TopicStudyContent } from '@app/shared';
+import { topicStudyImportSchema, topicStudyPatchSchema,
+  type CurriculumTopic, type ExplanationLanguage } from '@app/shared';
 import { TopicStudyMaterial } from '../../components/chatmd/TopicStudyMaterial';
 import { Button } from '../../components/ui/Button';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { saveAdminTopicStudy, setAdminTopicVerification, type AdminCatalogTopic } from '../../lib/admin';
 
 const field = 'w-full rounded-xl border border-border bg-surface px-3 py-2 text-text';
-const emptyTheory = { explanation: '', keyPoints: [] };
-const emptyStudy: TopicStudyContent = { ...emptyTheory, contrastExamples: [], exampleChunks: [] };
 const languages = [{ value: 'ru', label: 'RU' }, { value: 'en', label: 'EN' }] as const;
 
-export function TopicStudyEditor({ topic, curriculum, onChanged }: {
+export function TopicStudyEditor({ topic, curriculum, onChanged, initialLanguage = 'ru', quick = false, onBusyChange }: {
   topic: AdminCatalogTopic;
   curriculum?: CurriculumTopic;
   onChanged: () => void;
+  initialLanguage?: ExplanationLanguage;
+  quick?: boolean;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const [draft, setDraft] = useState(topic.study ?? emptyStudy);
   const [saved, setSaved] = useState(topic.study ?? emptyStudy);
   const [verified, setVerified] = useState({ ru: topic.verified, en: !!topic.verifiedEn });
-  const [language, setLanguage] = useState<ExplanationLanguage>('ru');
+  const [language, setLanguage] = useState<ExplanationLanguage>(initialLanguage);
   const [compare, setCompare] = useState(false);
   const [json, setJson] = useState('');
   const [message, setMessage] = useState('');
@@ -33,15 +35,7 @@ export function TopicStudyEditor({ topic, curriculum, onChanged }: {
   const dirty = JSON.stringify(savedVersion) !== JSON.stringify(draftVersion);
 
   async function copyPrompt(mode: 'both' | ExplanationLanguage) {
-    const output = mode === 'both' ? { ...emptyStudy, en: emptyTheory } : mode === 'en' ? { en: emptyTheory } : emptyStudy;
-    const instruction = mode === 'both' ? BILINGUAL_TOPIC_INSTRUCTION :
-      mode === 'en' ? 'Create only the English version. Match the objective, level, structure and English examples of the Russian version when supplied. Use only English in explanations and feedback.' :
-      'Create only the Russian version, with English examples. Match the supplied English theory when available.';
-    const reference = mode === 'en' && draft.explanation ? { explanation: draft.explanation, keyPoints: draft.keyPoints } :
-      mode === 'ru' ? draft.en : undefined;
-    const prompt = [CHATMD_TABLE_INSTRUCTION, topicStudyInstructions(topic, curriculum, mode === 'en' ? 'en' : 'ru'),
-      instruction, reference ? 'Existing theory for reference: ' + JSON.stringify(reference) : '',
-      'Return only valid JSON in this shape:', JSON.stringify(output, null, 2)].filter(Boolean).join('\n\n');
+    const prompt = buildTopicStudyPrompt(topic, curriculum, draft, mode);
     try {
       await navigator.clipboard.writeText(prompt);
       setManualPrompt('');
@@ -67,7 +61,7 @@ export function TopicStudyEditor({ topic, curriculum, onChanged }: {
     }
   }
 
-  async function save(both = false) {
+  async function save(both = false, markVerified = false) {
     if (busy) return;
     const { en, ...ru } = draft;
     ru.keyPoints = ru.keyPoints.filter((point) => point.trim());
@@ -77,6 +71,7 @@ export function TopicStudyEditor({ topic, curriculum, onChanged }: {
     const result = topicStudyPatchSchema.safeParse(payload);
     if (!result.success) { setMessage('Добавьте объяснение и проверьте поля урока.'); return; }
     setBusy(true);
+    onBusyChange?.(true);
     try {
       const updated = await saveAdminTopicStudy(topic.key, result.data);
       const sharedChanged = JSON.stringify([saved.contrastExamples, saved.exampleChunks]) !==
@@ -88,17 +83,36 @@ export function TopicStudyEditor({ topic, curriculum, onChanged }: {
       });
       setSaved(updated);
       setDraft(both ? updated : language === 'ru' ? { ...updated, en: draft.en } :
-        { ...draft, en: updated.en });
+        { ...draft, en: updated.en,
+          contrastExamples: imported ? draft.contrastExamples : updated.contrastExamples,
+          exampleChunks: imported ? draft.exampleChunks : updated.exampleChunks });
       if (both) setImported(false);
       onChanged();
-      setMessage('Урок сохранён.');
+      if (markVerified) {
+        // Verify the exact version previewed. A concurrent edit to shared examples requires a fresh review.
+        try {
+          if (JSON.stringify([draft.contrastExamples, draft.exampleChunks]) !==
+              JSON.stringify([updated.contrastExamples, updated.exampleChunks])) {
+            throw new Error('Shared preview changed');
+          }
+          await setAdminTopicVerification(topic.key, true, updated, language);
+          setVerified((previous) => ({ ...previous, [language]: true }));
+          onChanged();
+          setMessage('Урок сохранён и проверен.');
+        } catch {
+          setMessage('Урок сохранён. Проверьте обновлённый материал перед верификацией.');
+        }
+      } else {
+        setMessage('Урок сохранён.');
+      }
     } catch {
       setMessage('Не удалось сохранить урок.');
-    } finally { setBusy(false); }
+    } finally { setBusy(false); onBusyChange?.(false); }
   }
 
   async function verify() {
     setBusy(true);
+    onBusyChange?.(true);
     try {
       const { verified: active } = await setAdminTopicVerification(topic.key, !verified[language], saved, language);
       setVerified((previous) => ({ ...previous, [language]: active }));
@@ -106,7 +120,7 @@ export function TopicStudyEditor({ topic, curriculum, onChanged }: {
       setMessage(active ? 'Версия проверена.' : 'Отметка снята.');
     } catch {
       setMessage('Не удалось изменить отметку. Обновите урок, если его уже изменили.');
-    } finally { setBusy(false); }
+    } finally { setBusy(false); onBusyChange?.(false); }
   }
 
   function preview(lang: ExplanationLanguage) {
@@ -118,10 +132,8 @@ export function TopicStudyEditor({ topic, curriculum, onChanged }: {
     </section>;
   }
 
-  return <section className="space-y-4 rounded-xl border border-border p-4">
-    <h2 className="text-section-title">Редактирование урока</h2>
-    <fieldset disabled={busy} className="space-y-3">
-      <SegmentedControl options={[...languages]} value={language} onChange={setLanguage} />
+  function fields() {
+    return <>
       <label className="grid gap-1 text-meta">Объяснение (ChatMD)
         <textarea rows={9} maxLength={16000} className={field} value={theory.explanation} onChange={(event) => {
           const next = { explanation: event.target.value, keyPoints: theory.keyPoints };
@@ -134,7 +146,18 @@ export function TopicStudyEditor({ topic, curriculum, onChanged }: {
           setDraft(language === 'ru' ? { ...draft, ...next } : { ...draft, en: next });
         }} />
       </label>
-      <details className="space-y-2 rounded-lg border border-border p-3">
+    </>;
+  }
+
+  return <section className="space-y-4 rounded-xl border border-border p-4">
+    {!quick && <h2 className="text-section-title">Редактирование урока</h2>}
+    <fieldset disabled={busy} className="space-y-3">
+      <SegmentedControl options={[...languages]} value={language} onChange={setLanguage} />
+      {quick ? <details className="rounded-lg border border-border p-3">
+        <summary className="cursor-pointer text-sm font-medium">Редактировать текст</summary>
+        <div className="mt-3 space-y-2">{fields()}</div>
+      </details> : fields()}
+      <details open={quick || undefined} className="space-y-2 rounded-lg border border-border p-3">
         <summary className="cursor-pointer text-sm font-medium">Промпт и импорт JSON</summary>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={() => void copyPrompt('both')}>Промпт для RU и EN</Button>
@@ -145,8 +168,11 @@ export function TopicStudyEditor({ topic, curriculum, onChanged }: {
           onChange={(event) => setJson(event.target.value)} />
         <Button size="sm" variant="secondary" disabled={!json.trim()} onClick={importStudy}>Импортировать в черновик</Button>
       </details>
+      <div className={compare ? 'grid gap-3 lg:grid-cols-2' : ''}>{compare ? languages.map(({ value }) => preview(value)) : preview(language)}</div>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={!theory.explanation.trim() || !dirty} onClick={() => void save()}>Сохранить {language.toUpperCase()}</Button>
+        <Button size="sm" variant="secondary" disabled={!theory.explanation.trim() || !dirty}
+          onClick={() => void save(false, true)}>Сохранить и верифицировать {language.toUpperCase()}</Button>
         {imported && draft.explanation.trim() && draft.en?.explanation.trim() &&
           <Button size="sm" variant="secondary" onClick={() => void save(true)}>Сохранить обе версии</Button>}
         <Button size="sm" variant="secondary" disabled={!current?.explanation || dirty} onClick={() => void verify()}>
@@ -155,7 +181,6 @@ export function TopicStudyEditor({ topic, curriculum, onChanged }: {
         <Button size="sm" variant="ghost" onClick={() => setCompare(!compare)}>{compare ? 'Один предпросмотр' : 'Сравнить версии'}</Button>
       </div>
     </fieldset>
-    <div className={compare ? 'grid gap-3 lg:grid-cols-2' : ''}>{compare ? languages.map(({ value }) => preview(value)) : preview(language)}</div>
     {message && <p role="status" className="text-sm">{message}</p>}
   </section>;
 }
