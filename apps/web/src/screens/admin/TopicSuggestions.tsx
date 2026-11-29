@@ -18,8 +18,7 @@ interface SuggestionPage {
 
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
 
-export function TopicSuggestions({ topicKey, onOpenTopic, initialOffset = 0, onPageChange }: {
-  topicKey?: string;
+export function TopicSuggestions({ onOpenTopic, initialOffset = 0, onPageChange }: {
   onOpenTopic?: (key: string) => void;
   initialOffset?: number;
   onPageChange?: (offset: number) => void;
@@ -31,11 +30,10 @@ export function TopicSuggestions({ topicKey, onOpenTopic, initialOffset = 0, onP
 
   useEffect(() => {
     let active = true;
-    const path = topicKey ? '/api/admin/topic-catalog/' + encodeURIComponent(topicKey) + '/suggestions' : '/api/admin/topic-suggestions';
-    getJson<SuggestionPage>(path + '?offset=' + offset)
+    getJson<SuggestionPage>('/api/admin/topic-suggestions?offset=' + offset)
       .then((result) => { if (active) setPage(result); }, () => { if (active) setError(true); });
     return () => { active = false; };
-  }, [topicKey, offset, retry]);
+  }, [offset, retry]);
 
   function loadPage(next: number) {
     setPage(undefined);
@@ -72,12 +70,7 @@ export function TopicSuggestions({ topicKey, onOpenTopic, initialOffset = 0, onP
     </>
   );
 
-  return topicKey ? (
-    <details className="rounded-xl border border-border p-4">
-      <summary className="cursor-pointer font-medium">Пожелания учеников</summary>
-      {content}
-    </details>
-  ) : (
+  return (
     <section className="space-y-2">
       <h2 className="text-section-title">Пожелания учеников</h2>
       {content}
