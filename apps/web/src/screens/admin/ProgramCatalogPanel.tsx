@@ -156,7 +156,6 @@ export function ProgramCatalogPanel() {
               </ul>
             </details>
           )}
-          <TopicSuggestions key={`suggestions:${topic.key}`} topicKey={topic.key} />
           {curriculumLoading ? <p role="status" className="text-body-secondary">Загружаем учебную цель…</p> : (
             <TopicStudyEditor key={`editor:${topic.key}`} topic={topic} curriculum={linked}
               onChanged={() => loadPage(page.q, page.offset)} />
