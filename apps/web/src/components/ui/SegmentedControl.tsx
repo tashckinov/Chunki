@@ -14,7 +14,7 @@ export function SegmentedControl<T extends string>({
     <div className="pv-segmented">
       <div className="pv-segmented-thumb" style={{ left: `calc(${index * widthPct}% + 3px)`, width: `calc(${widthPct}% - 6px)` }} />
       {options.map((o) => (
-        <button key={o.value} type="button" className="pv-segmented-item" data-selected={o.value === value} onClick={() => onChange(o.value)}>
+        <button key={o.value} type="button" className="pv-segmented-item" data-selected={o.value === value} aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}

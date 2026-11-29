@@ -1,3 +1,7 @@
+import { useState } from 'react';
+import { selectTopicStudy, type ExplanationLanguage } from '@app/shared';
+import { useLearningPreferences } from '../lib/useLearningPreferences';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { track } from '../lib/productAnalytics';
 import { useAppStore } from '../store/appStore';
 import { daysUntil } from '../lib/schedule';
@@ -10,6 +14,11 @@ export function TopicScreen() {
   const s = useAppStore();
   const topic = s.programTopics.find((t) => t.id === s.activeTopicId);
   const study = s.activeTopicId ? s.topicStudyByTopic[s.activeTopicId] : undefined;
+
+  const { preferences, failed: preferencesFailed } = useLearningPreferences(s.user?.id);
+  const [override, setOverride] = useState<{ topicId: string; language: ExplanationLanguage }>();
+  const language = override?.topicId === topic?.id ? override?.language ?? 'ru' : preferences?.language ?? 'ru';
+  const selected = study ? selectTopicStudy(study, language) : undefined;
 
   if (!topic) {
     return (
@@ -44,7 +53,19 @@ export function TopicScreen() {
           </div>
         )}
 
-        {study && <TopicStudyMaterial key={topic.id} study={study} />}
+        {study && !preferences && !preferencesFailed && !override && <p role="status" className="text-meta">Загружаем язык объяснений…</p>}
+        {selected && (preferences || preferencesFailed || override) && <>
+          <div className="max-w-44">
+            <SegmentedControl options={[{ value: 'ru', label: 'RU' }, { value: 'en', label: 'EN' }]}
+              value={language} onChange={(value) => setOverride({ topicId: topic.id, language: value })} />
+          </div>
+          {selected.language !== language && <p role="status" className="text-meta">
+            {selected.language === 'ru' ? 'Английской версии пока нет. Показан урок на русском.' : 'Русской версии пока нет. Показан урок на английском.'}
+          </p>}
+          <div lang={selected.language} className="flex flex-col gap-5">
+            <TopicStudyMaterial key={topic.id + ':' + selected.language} language={selected.language} study={selected.study} />
+          </div>
+        </>}
         {study && <TopicStudyRating key={topic.id + '-rating'} topicId={topic.id} />}
 
         {topic.status !== 'assigned' && (

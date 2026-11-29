@@ -3,12 +3,11 @@ import { useAppStore } from '../../store/appStore';
 import { useEffect, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { getJson, postJson } from '../../lib/collections';
-import { DAY_LABELS } from '../../lib/schedule';
+import { WeekdayPicker } from './WeekdayPicker';
 import { Button } from './Button';
 
 const DEFAULT_TIME = '19:00';
 const DEFAULT_DAYS = [0, 1, 2, 3, 4];
-const WEEKDAYS = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
 
 interface StudyReminderProps {
   studyDays?: number[];
@@ -136,22 +135,10 @@ export function StudyReminderSetting({ studyDays, onStudyDaysChange, finishSched
           <input type="checkbox" checked={enabled} disabled={busy || finishing || (!enabled && (!publicKey || !time || !days.length))}
             className="h-5 w-5 shrink-0 accent-accent" onChange={(event) => void save(event.target.checked)} />
         </label>
-        <fieldset className="mt-3" disabled={busy || finishing || (!studyDays && !publicKey)}>
-          <legend className="mb-1.5 text-meta">Дни занятий</legend>
-          <div className="flex flex-wrap gap-1.5">
-            {DAY_LABELS.map((label, day) => {
-              const selected = days.includes(day);
-              return <button key={day} type="button" aria-label={WEEKDAYS[day]} aria-pressed={selected}
-                disabled={selected && days.length === 1}
-                className={`pressable min-h-9 min-w-9 rounded-full px-2 text-sm font-medium ${selected ? 'bg-accent text-on-accent' : 'bg-surface-subtle text-text'}`}
-                onClick={() => {
-                  const next = selected ? days.filter((value) => value !== day) : [...days, day].sort();
-                  if (onStudyDaysChange) onStudyDaysChange(next);
-                  else setDeviceDays(next);
-                }}>{label}</button>;
-            })}
-          </div>
-        </fieldset>
+        <div className="mt-3">
+          <WeekdayPicker days={days} min={1} disabled={busy || finishing || (!studyDays && !publicKey)}
+            onChange={onStudyDaysChange ?? setDeviceDays} />
+        </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-meta">
             Время

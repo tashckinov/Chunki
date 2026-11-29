@@ -48,8 +48,8 @@ export function DailyPlanCard({ plan }: { plan: DailyLearningPlan }) {
           <div className="flex items-center gap-3 pb-3">
             <CircleCheck size={22} className="shrink-0 text-accent" aria-hidden="true" />
             <div>
-              <h2 className="text-section-title">На сегодня всё!</h2>
-              <p className="text-meta">Следующее занятие будет доступно завтра.</p>
+              <h2 className="text-section-title">{plan.dayOff ? 'Сегодня день отдыха' : 'На сегодня всё!'}</h2>
+              <p className="text-meta">{plan.dayOff ? 'Следующее занятие появится в выбранный день.' : 'Следующее занятие появится по вашему расписанию.'}</p>
             </div>
           </div>
           <button type="button" className="pressable flex min-h-11 w-full items-center justify-between gap-2 border-t border-border pt-2 text-left text-sm font-medium"

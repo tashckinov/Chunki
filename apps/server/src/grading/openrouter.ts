@@ -1,6 +1,6 @@
 import OpenAI from 'openai';
 import { Ajv } from 'ajv';
-import { scoreMcq, CHATMD_TABLE_INSTRUCTION, TOPIC_ENGLISH_INSTRUCTION, topicScope, topicStudyInstructions } from '@app/shared';
+import { BILINGUAL_TOPIC_INSTRUCTION, topicStudySchema, scoreMcq, CHATMD_TABLE_INSTRUCTION, TOPIC_ENGLISH_INSTRUCTION, topicScope, topicStudyInstructions } from '@app/shared';
 import type { Env } from '../config/env.js';
 import type {
   ExerciseItem,
@@ -401,6 +401,12 @@ export class OpenRouterGradingProvider implements GradingProvider {
       properties: {
         explanation: { type: 'string', description: 'A Russian lesson in ChatMD.' },
         keyPoints: { type: 'array', items: { type: 'string' }, maxItems: 5, description: 'Additional short Russian rules, or an empty array.' },
+        en: {
+          type: 'object',
+          properties: { explanation: { type: 'string' }, keyPoints: { type: 'array', maxItems: 5, items: { type: 'string' } } },
+          required: ['explanation', 'keyPoints'],
+          additionalProperties: false,
+        },
         contrastExamples: {
           type: 'array',
           maxItems: 4,
@@ -414,17 +420,19 @@ export class OpenRouterGradingProvider implements GradingProvider {
         },
         exampleChunks: { type: 'array', items: { type: 'string' }, maxItems: 5, description: 'Additional English chunks, or an empty array.' },
       },
-      required: ['explanation', 'keyPoints', 'contrastExamples', 'exampleChunks'],
+      required: ['explanation', 'keyPoints', 'contrastExamples', 'exampleChunks', 'en'],
       additionalProperties: false,
     };
 
-    return this.#callTool<TopicStudyContent>({
+    const study = await this.#callTool<TopicStudyContent>({
       system: 'You teach English as a foreign language to Russian speakers. Always respond only via the provided tool. ' + CHATMD_TABLE_INSTRUCTION,
-      user: topicStudyInstructions(topic, curriculum),
+      user: topicStudyInstructions(topic, curriculum) + '\n' + BILINGUAL_TOPIC_INSTRUCTION,
+      maxTokens: 6144,
       toolName: 'submit_topic_study',
       toolDescription: 'Submit structured study material for one topic.',
       schema,
     });
+    return topicStudySchema.parse(study);
   }
 
   async generateTopicExercises(topic: ExercisesSubmission['topic'], curriculum?: CurriculumTopic): Promise<ExerciseItem[]> {
@@ -444,7 +452,7 @@ export class OpenRouterGradingProvider implements GradingProvider {
             type: 'object',
             properties: {
               type: { type: 'string', enum: ['choice', 'write'] },
-              q: { type: 'string', description: 'The question, in Russian or English as appropriate.' },
+              q: { type: 'string', description: 'The question in English, using language appropriate to the CEFR level.' },
               options: { type: 'array', items: { type: 'string' }, description: 'Only for type=choice — 3-4 options.' },
               answer: { type: 'string', description: 'Only for type=choice — must exactly match one of options.' },
               rows: { type: 'number', description: 'Only for type=write — suggested textarea rows, 2-6.' },

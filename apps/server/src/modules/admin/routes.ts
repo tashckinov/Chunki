@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 import multipart from '@fastify/multipart';
 import { z } from 'zod';
-import { CEFR_LEVELS, CURRICULUM_CATEGORIES, TOPIC_CATEGORIES, topicStudySchema } from '@app/shared';
+import { CEFR_LEVELS, CURRICULUM_CATEGORIES, TOPIC_CATEGORIES, storedTopicStudySchema, topicStudyPatchSchema } from '@app/shared';
 import { createCurriculumTopic, getTopicForReview, linkCurriculumTopic, listCurriculumTopics, listTopicsForReview, updateCurriculumTopic, updateTopicForReview, updateTopicStudyForReview, setTopicVerification } from '../program/topicCatalog.js';
 import { rebuildProgramFromLastTest } from '../program/service.js';
 import { listProductionModelStats } from '../aiLogs/repository.js';
@@ -498,7 +498,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch('/topic-catalog/:key/study', async (request, reply) => {
     const params = catalogTopicParams.safeParse(request.params);
-    const body = topicStudySchema.safeParse(request.body);
+    const body = topicStudyPatchSchema.safeParse(request.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: 'invalid_request' });
     const study = await updateTopicStudyForReview(params.data.key, body.data);
     return study ? { study } : reply.code(404).send({ error: 'not_found' });
@@ -506,12 +506,14 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch('/topic-catalog/:key/verification', async (request, reply) => {
     const params = catalogTopicParams.safeParse(request.params);
-    const body = z.discriminatedUnion('verified', [
-      z.object({ verified: z.literal(true), study: z.custom<z.infer<typeof topicStudySchema>>((value) => topicStudySchema.safeParse(value).success) }),
-      z.object({ verified: z.literal(false) }),
-    ]).safeParse(request.body);
-    if (!params.success || !body.success) return reply.code(400).send({ error: 'invalid_request' });
-    const topic = await setTopicVerification(params.data.key, body.data.verified, body.data.verified ? body.data.study : undefined);
+    const body = z.object({ verified: z.boolean(), language: z.enum(['ru', 'en']).default('ru'),
+      study: storedTopicStudySchema.nullish(),
+    }).safeParse(request.body);
+    if (!params.success || !body.success || (body.data.verified && !body.data.study)) {
+      return reply.code(400).send({ error: 'invalid_request' });
+    }
+    const topic = await setTopicVerification(params.data.key, body.data.verified,
+      body.data.study ?? undefined, body.data.language);
     return topic ?? reply.code(409).send({ error: 'study_changed' });
   });
 

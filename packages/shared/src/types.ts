@@ -56,9 +56,13 @@ export interface TopicPlanContext {
   targetLevel: CEFRLevel;
 }
 
-export interface TopicStudyContent {
+export interface TopicStudyTheory {
   explanation: string;
   keyPoints: string[];
+}
+
+export interface TopicStudyContent extends TopicStudyTheory {
+  en?: TopicStudyTheory;
   contrastExamples: { wrong: string; right: string }[];
   exampleChunks: string[];
 }

@@ -1,3 +1,4 @@
+import { LearningPreferencesForm } from '../components/ui/LearningPreferencesForm';
 import { ResetLearningProgress } from '../components/ui/ResetLearningProgress';
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
@@ -134,6 +135,7 @@ export function ProfileScreen() {
               <section aria-labelledby="study-settings-heading" className={PANEL}>
                 <h2 id="study-settings-heading" className="text-section-title">Настройки обучения</h2>
                 <InterfaceModeSetting />
+                <LearningPreferencesForm key={user.id} userId={user.id} />
                 <StudyGoalSetting />
                 <StudyReminderSetting />
                 <ResetLearningProgress key={user.id} userId={user.id} />

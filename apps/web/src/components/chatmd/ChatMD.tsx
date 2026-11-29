@@ -4,12 +4,15 @@ import {
   ArrowRight, BookOpen, Bookmark, Calendar, Check, CircleHelp, Clock, Ear, Globe, GraduationCap, Info,
   Lightbulb, ListChecks, MessageCircle, Pencil, Repeat, Sparkles, Target, TriangleAlert, X, type LucideIcon,
 } from 'lucide-react';
-import type { CHATMD_ICONS } from '@app/shared';
+import type { CHATMD_ICONS, ExplanationLanguage } from '@app/shared';
 import { parseChatMD, parseInline, parseLessonBody, type LessonBlock } from './parseChatMD';
 import './chatmd.css';
 
 const TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'li', 'blockquote', 'strong', 'em']);
-const CALLOUT_LABELS = { tip: 'Подсказка', note: 'Примечание', example: 'Пример' };
+const labels = {
+  ru: { tip: 'Подсказка', note: 'Примечание', example: 'Пример', quiz: 'Самопроверка', correct: 'Верно', incorrect: 'Неверно', option: 'Вариант' },
+  en: { tip: 'Tip', note: 'Note', example: 'Example', quiz: 'Quick check', correct: 'Correct', incorrect: 'Incorrect', option: 'Option' },
+};
 
 const icons = {
   book: BookOpen, graduation: GraduationCap, lightbulb: Lightbulb, info: Info, warning: TriangleAlert,
@@ -18,7 +21,7 @@ const icons = {
   globe: Globe, repeat: Repeat, 'arrow-right': ArrowRight,
 } satisfies Record<typeof CHATMD_ICONS[number], LucideIcon>;
 
-function renderTokens(tokens: Token[], preserveBreaks = false): ReactNode[] {
+function renderTokens(tokens: Token[], preserveBreaks = false, language: ExplanationLanguage = 'ru'): ReactNode[] {
   const root: ReactNode[] = [];
   const frames: { token: Token; children: ReactNode[]; index: number }[] = [];
   tokens.forEach((token, index) => {
@@ -44,7 +47,7 @@ function renderTokens(tokens: Token[], preserveBreaks = false): ReactNode[] {
     const parent = frames.at(-1)?.children ?? root;
     switch (token.type) {
       case 'inline':
-        parent.push(...renderTokens(token.children ?? [], preserveBreaks));
+        parent.push(...renderTokens(token.children ?? [], preserveBreaks, language));
         break;
       case 'chatmd_icon': {
         const name = token.meta?.name;
@@ -72,7 +75,7 @@ function renderTokens(tokens: Token[], preserveBreaks = false): ReactNode[] {
         parent.push(<hr key={index} />);
         break;
       case 'chatmd':
-        parent.push(<StudyBlock key={`${index}:${token.content}`} block={token.meta as LessonBlock} />);
+        parent.push(<StudyBlock key={`${index}:${token.content}`} block={token.meta as LessonBlock} language={language} />);
         break;
     }
   });
@@ -83,7 +86,7 @@ function Inline({ source, preserveBreaks = false }: { source: string; preserveBr
   return renderTokens(parseInline(source), preserveBreaks);
 }
 
-function Question({ block }: { block: Extract<LessonBlock, { kind: 'question' }> }) {
+function Question({ block, language }: { block: Extract<LessonBlock, { kind: 'question' }>; language: ExplanationLanguage }) {
   const id = useId();
   const [choice, setChoice] = useState<number | null>(null);
   const selected = choice === null ? null : block.options[choice];
@@ -91,7 +94,7 @@ function Question({ block }: { block: Extract<LessonBlock, { kind: 'question' }>
   return (
     <fieldset className="chatmd-question">
       <legend>
-        <span className="chatmd-label">Самопроверка</span>
+        <span className="chatmd-label">{labels[language].quiz}</span>
         <span className="chatmd-prompt"><Inline source={block.prompt} preserveBreaks /></span>
       </legend>
 
@@ -111,7 +114,7 @@ function Question({ block }: { block: Extract<LessonBlock, { kind: 'question' }>
               {selected.correct
                 ? <Check size={18} className="text-positive" aria-hidden="true" />
                 : <X size={18} className="text-negative" aria-hidden="true" />}
-              {selected.correct ? 'Верно' : 'Неверно'}
+              {selected.correct ? labels[language].correct : labels[language].incorrect}
             </div>
             <div><Inline source={selected.feedback} /></div>
           </>
@@ -121,12 +124,12 @@ function Question({ block }: { block: Extract<LessonBlock, { kind: 'question' }>
   );
 }
 
-function StudyBlock({ block }: { block: LessonBlock }) {
+function StudyBlock({ block, language }: { block: LessonBlock; language: ExplanationLanguage }) {
   switch (block.kind) {
     case 'literal':
       return <p className="chatmd-literal">{block.source}</p>;
     case 'question':
-      return <Question block={block} />;
+      return <Question block={block} language={language} />;
     case 'formula':
       return (
         <dl className="chatmd-formulas">
@@ -161,11 +164,11 @@ function StudyBlock({ block }: { block: LessonBlock }) {
       return (
         <div className="chatmd-compare">
           <div>
-            <div className="chatmd-label">{block.correction ? 'Неверно' : 'Вариант 1'}</div>
+            <div className="chatmd-label">{block.correction ? labels[language].incorrect : labels[language].option + ' 1'}</div>
             <Inline source={block.left} />
           </div>
           <div>
-            <div className="chatmd-label">{block.correction ? 'Верно' : 'Вариант 2'}</div>
+            <div className="chatmd-label">{block.correction ? labels[language].correct : labels[language].option + ' 2'}</div>
             <Inline source={block.right} />
           </div>
         </div>
@@ -173,15 +176,15 @@ function StudyBlock({ block }: { block: LessonBlock }) {
     default:
       return (
         <div className="chatmd-callout">
-          <div className="chatmd-label">{CALLOUT_LABELS[block.kind]}</div>
-          {renderTokens(parseLessonBody(block.body))}
+          <div className="chatmd-label">{labels[language][block.kind]}</div>
+          {renderTokens(parseLessonBody(block.body), false, language)}
         </div>
       );
   }
 }
 
 /** Display the supported Markdown subset and local-only study interactions. */
-export function ChatMD({ source }: { source: string }) {
-  const content = useMemo(() => renderTokens(parseChatMD(source)), [source]);
+export function ChatMD({ source, language = 'ru' }: { source: string; language?: ExplanationLanguage }) {
+  const content = useMemo(() => renderTokens(parseChatMD(source), false, language), [source, language]);
   return <div className="chatmd">{content}</div>;
 }

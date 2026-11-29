@@ -6,7 +6,7 @@ import { CurriculumEditor } from './CurriculumEditor';
 import { TopicSuggestions } from './TopicSuggestions';
 import { TopicStudyEditor } from './TopicStudyEditor';
 import { ApiError } from '../../lib/collections';
-import { fetchAdminCatalogTopic, fetchAdminTopicCatalog, fetchCurriculumTopics, saveAdminCatalogTopic, setTopicCurriculumLink, setAdminTopicVerification, type AdminCatalogTopic } from '../../lib/admin';
+import { fetchAdminCatalogTopic, fetchAdminTopicCatalog, fetchCurriculumTopics, saveAdminCatalogTopic, setTopicCurriculumLink, type AdminCatalogTopic } from '../../lib/admin';
 
 const field = 'min-h-11 rounded-xl border border-border bg-surface px-3 text-text';
 
@@ -102,21 +102,6 @@ export function ProgramCatalogPanel() {
     }
   }
 
-  async function toggleVerification() {
-    if (!topic || saving || !topic.study) return;
-    setSaving(true);
-    setError('');
-    try {
-      const { verified } = await setAdminTopicVerification(topic.key, !topic.verified, topic.study);
-      setTopic((current) => current?.key === topic.key ? { ...current, verified } : current);
-      loadPage(page.q, page.offset);
-    } catch {
-      setError('Не удалось изменить отметку. Если урок изменился, откройте тему заново.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
   function onCurriculumSaved(updated: CurriculumTopic) {
     setCurriculum((previous) => {
       const topics = previous ?? [];
@@ -150,12 +135,6 @@ export function ProgramCatalogPanel() {
               {linked?.topic_number != null && '№' + linked.topic_number + ' · '}
               {topic.curriculumSlot && linked ? linked.title : topic.title}
             </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              {topic.verified && <span className="inline-flex items-center gap-1 text-sm text-blue-700 dark:text-blue-300"><BadgeCheck size={17} aria-hidden="true" /> Верифицировано</span>}
-              <Button size="sm" variant="secondary" disabled={saving || !topic.study} onClick={() => void toggleVerification()}>
-                {topic.verified ? 'Снять отметку' : 'Отметить как верифицированную'}
-              </Button>
-            </div>
             {topic.ratings && <p className="text-meta">Понятно: {topic.ratings.clear} · Непонятно: {topic.ratings.unclear}</p>}
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" size="sm" onClick={() => curriculumSection.current?.scrollIntoView({ block: 'start' })}>Настройки темы</Button>
@@ -179,13 +158,8 @@ export function ProgramCatalogPanel() {
           )}
           <TopicSuggestions key={`suggestions:${topic.key}`} topicKey={topic.key} />
           {curriculumLoading ? <p role="status" className="text-body-secondary">Загружаем учебную цель…</p> : (
-            <TopicStudyEditor key={`editor:${topic.key}`} topic={topic} curriculum={linked} study={topic.study} onStudySaved={(study) => {
-              setTopic((current) => current?.key === topic.key ? {
-                ...current, study,
-                verified: current.verified && JSON.stringify(current.study) === JSON.stringify(study),
-              } : current);
-              loadPage(page.q, page.offset);
-            }} />
+            <TopicStudyEditor key={`editor:${topic.key}`} topic={topic} curriculum={linked}
+              onChanged={() => loadPage(page.q, page.offset)} />
           )}
           <div ref={curriculumSection} className="flex scroll-mt-4 flex-col gap-4">
             {!topic.curriculumSlot && <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex flex-col gap-3 rounded-xl border border-border p-4">
@@ -275,6 +249,8 @@ export function ProgramCatalogPanel() {
                     {item.verified && <BadgeCheck size={17} role="img" aria-label="Верифицировано" className="shrink-0 text-blue-700 dark:text-blue-300" />}
                   </span>
                   <span className="block text-meta">{item.topicNumber != null && `№${item.topicNumber} · `}{item.level ?? 'Без уровня'}</span>
+                  <span className="block text-meta">RU · {item.verified ? 'Проверено' : item.hasRu ? 'Черновик' : 'Отсутствует'}{' · '}
+                    EN · {item.verifiedEn ? 'Проверено' : item.hasEn ? 'Черновик' : 'Отсутствует'}</span>
                   <span className="block text-meta">Понятно: {item.clear ?? 0} · Непонятно: {item.unclear ?? 0}</span>
                 </span>
                 <span className="shrink-0 text-sm font-medium text-accent">Редактировать</span>
