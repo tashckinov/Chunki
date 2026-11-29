@@ -1,6 +1,10 @@
-import { BadgeCheck } from 'lucide-react';
+import { DataTable, type DataTableColumn } from '../../components/ui/DataTable';
+import { Dialog } from '../../components/ui/Dialog';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { QuickTopicReview } from './QuickTopicReview';
+import { buildTopicStudyPrompt, emptyStudy } from './topicStudyPrompt';
 import { useEffect, useRef, useState } from 'react';
-import { CEFR_LEVELS, TOPIC_CATEGORIES, type TopicIdentity, type CurriculumTopic } from '@app/shared';
+import { CEFR_LEVELS, TOPIC_CATEGORIES, type TopicIdentity, type CurriculumTopic, type ExplanationLanguage } from '@app/shared';
 import { Button } from '../../components/ui/Button';
 import { CurriculumEditor } from './CurriculumEditor';
 import { TopicSuggestions } from './TopicSuggestions';
@@ -10,6 +14,14 @@ import { fetchAdminCatalogTopic, fetchAdminTopicCatalog, fetchCurriculumTopics, 
 
 const field = 'min-h-11 rounded-xl border border-border bg-surface px-3 text-text';
 
+type CatalogRow = Awaited<ReturnType<typeof fetchAdminTopicCatalog>>['topics'][number];
+const languages: { value: ExplanationLanguage; label: string }[] = [
+  { value: 'ru', label: 'RU' }, { value: 'en', label: 'EN' },
+];
+function versionStatus(exists: boolean, verified: boolean) {
+  return verified ? 'Проверено' : exists ? 'Черновик' : 'Отсутствует';
+}
+
 export function ProgramCatalogPanel() {
   const [curriculum, setCurriculum] = useState<CurriculumTopic[]>();
   const [curriculumError, setCurriculumError] = useState(false);
@@ -18,8 +30,14 @@ export function ProgramCatalogPanel() {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestionsOffset, setSuggestionsOffset] = useState(0);
   const [search, setSearch] = useState('');
-  const [page, setPage] = useState({ q: '', offset: 0 });
-  const [data, setData] = useState<Awaited<ReturnType<typeof fetchAdminTopicCatalog>>>();
+  const [page, setPage] = useState({ q: '' });
+  const [data, setData] = useState<CatalogRow[]>();
+  const [language, setLanguage] = useState<ExplanationLanguage>('ru');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [review, setReview] = useState<string[]>();
+  const [copying, setCopying] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
+  const [manualPrompt, setManualPrompt] = useState<string>();
   const [listError, setListError] = useState(false);
   const [key, setKey] = useState<string>();
   const [topic, setTopic] = useState<AdminCatalogTopic>();
@@ -38,8 +56,17 @@ export function ProgramCatalogPanel() {
 
   useEffect(() => {
     let active = true;
-    fetchAdminTopicCatalog(page.q, page.offset).then((value) => { if (active) setData(value); })
-      .catch(() => { if (active) setListError(true); });
+    async function loadCatalog() {
+      const rows: CatalogRow[] = [];
+      let offset: number | null = 0;
+      while (active && offset !== null) {
+        const result: Awaited<ReturnType<typeof fetchAdminTopicCatalog>> = await fetchAdminTopicCatalog(page.q, offset);
+        rows.push(...result.topics);
+        offset = result.nextOffset;
+      }
+      if (active) setData(rows);
+    }
+    void loadCatalog().catch(() => { if (active) setListError(true); });
     return () => { active = false; };
   }, [page]);
 
@@ -57,10 +84,10 @@ export function ProgramCatalogPanel() {
     return () => { active = false; };
   }, [key]);
 
-  function loadPage(q: string, offset: number) {
-    setData(undefined);
+  function loadPage(q: string) {
+    if (q !== page.q) { setData(undefined); setSelected([]); }
     setListError(false);
-    setPage({ q, offset });
+    setPage({ q });
   }
 
   function update(patch: Partial<TopicIdentity>) {
@@ -76,7 +103,7 @@ export function ProgramCatalogPanel() {
     try {
       setTopic({ ...await saveAdminCatalogTopic(topic), variants: topic.variants, ratings: topic.ratings });
       setSaved(true);
-      loadPage(page.q, page.offset);
+      loadPage(page.q);
     } catch (err) {
       setError(err instanceof ApiError && err.status === 409
         ? 'Такое название уже есть в каталоге. Найдите существующую тему через поиск.'
@@ -94,7 +121,7 @@ export function ProgramCatalogPanel() {
       await setTopicCurriculumLink(topic.key, link || null);
       setTopic(await fetchAdminCatalogTopic(topic.key));
       setLinkSaved(true);
-      loadPage(page.q, page.offset);
+      loadPage(page.q);
     } catch {
       setError('Не удалось сохранить связь с учебной целью.');
     } finally {
@@ -109,7 +136,7 @@ export function ProgramCatalogPanel() {
         ? topics.map((item) => item.id === updated.id ? updated : item)
         : [...topics, updated];
     });
-    loadPage(page.q, page.offset);
+    loadPage(page.q);
   }
 
   function openTopic(nextKey: string) {
@@ -158,7 +185,7 @@ export function ProgramCatalogPanel() {
           )}
           {curriculumLoading ? <p role="status" className="text-body-secondary">Загружаем учебную цель…</p> : (
             <TopicStudyEditor key={`editor:${topic.key}`} topic={topic} curriculum={linked}
-              onChanged={() => loadPage(page.q, page.offset)} />
+              initialLanguage={language} onChanged={() => loadPage(page.q)} />
           )}
           <div ref={curriculumSection} className="flex scroll-mt-4 flex-col gap-4">
             {!topic.curriculumSlot && <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex flex-col gap-3 rounded-xl border border-border p-4">
@@ -219,7 +246,58 @@ export function ProgramCatalogPanel() {
     </section>
   );
 
-  const nextOffset = data?.nextOffset;
+  async function copyPrompt(item: CatalogRow) {
+    if (copying) return;
+    setCopying(true);
+    setCopyStatus('');
+    const prompt = fetchAdminCatalogTopic(item.key).then((detail) => {
+      const objective = curriculum?.find(({ id }) => id === detail.curriculumId);
+      if (detail.curriculumId && !objective) throw new Error('Missing curriculum objective');
+      return buildTopicStudyPrompt(detail, objective, detail.study ?? emptyStudy, language);
+    });
+    try {
+      try {
+        if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+          await navigator.clipboard.write([new ClipboardItem({
+            'text/plain': prompt.then((text) => new Blob([text], { type: 'text/plain' })),
+          })]);
+        } else {
+          await navigator.clipboard.writeText(await prompt);
+        }
+        setCopyStatus(`Промпт ${language.toUpperCase()} скопирован для «${item.title}».`);
+      } catch {
+        setManualPrompt(await prompt);
+      }
+    } catch {
+      setCopyStatus('Не удалось загрузить данные для промпта.');
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  const columns: DataTableColumn<CatalogRow>[] = [
+    { id: 'selection', label: 'Выбор', cell: (item) => <input type="checkbox" checked={selected.includes(item.key)}
+      className="size-4 accent-accent" aria-label={`Выбрать тему «${item.title}»`}
+      onChange={(event) => setSelected((previous) => event.target.checked ? [...previous, item.key] : previous.filter((key) => key !== item.key))} /> },
+    { id: 'number', label: '№ CEFR', sortValue: (item) => item.topicNumber ?? null, cell: (item) => item.topicNumber ?? '—' },
+    { id: 'title', label: 'Тема', sortValue: (item) => item.title, cell: (item) =>
+      <button type="button" className="min-w-40 text-left font-medium hover:text-accent" onClick={() => openTopic(item.key)}>{item.title}</button> },
+    { id: 'level', label: 'Уровень', sortValue: (item) => item.level, cell: (item) => item.level ?? '—' },
+    { id: 'ru', label: 'RU', sortValue: (item) => Number(item.hasRu) + Number(item.verified),
+      cell: (item) => <span className={item.verified ? 'whitespace-nowrap text-positive' : 'whitespace-nowrap text-text-secondary'}>
+        {versionStatus(item.hasRu, item.verified)}</span> },
+    { id: 'en', label: 'EN', sortValue: (item) => Number(item.hasEn) + Number(item.verifiedEn),
+      cell: (item) => <span className={item.verifiedEn ? 'whitespace-nowrap text-positive' : 'whitespace-nowrap text-text-secondary'}>
+        {versionStatus(item.hasEn, item.verifiedEn)}</span> },
+    { id: 'rating', label: 'Понятно / непонятно', sortValue: (item) => item.clear,
+      cell: (item) => <span className="whitespace-nowrap tabular-nums">{item.clear ?? 0} / {item.unclear ?? 0}</span> },
+    { id: 'actions', label: 'Действия', cell: (item) => <div className="flex gap-1 whitespace-nowrap">
+      <Button size="sm" variant="ghost" disabled={copying || (!curriculum && !curriculumError)}
+        onClick={() => void copyPrompt(item)}>Промпт {language.toUpperCase()}</Button>
+      <Button size="sm" variant="secondary" onClick={() => setReview([item.key])}>Предпросмотр</Button>
+    </div> },
+  ];
+
   return (
     <section className="flex flex-col gap-3">
       <Button variant="secondary" size="sm" className="self-start" onClick={() => setShowSuggestions(true)}>Все пожелания</Button>
@@ -229,39 +307,33 @@ export function ProgramCatalogPanel() {
       </details>
       {curriculumError && <p className="text-negative">Не удалось загрузить учебные цели.</p>}
       <h2 className="text-section-title">Темы и материалы</h2>
-      <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); loadPage(search.trim(), 0); }}>
+      <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); loadPage(search.trim()); }}>
         <input value={search} onChange={(event) => setSearch(event.target.value)} type="search" aria-label="Поиск тем"
           placeholder="Номер, название или ключ" className={`${field} min-w-40 flex-1`} maxLength={160} />
         <Button type="submit" size="sm">Найти</Button>
       </form>
       {listError && <p role="alert" className="text-negative">Не удалось загрузить каталог.</p>}
       {!data && !listError && <p className="text-body-secondary">Загрузка…</p>}
-      {data?.topics.length === 0 && <p className="text-body-secondary">Темы не найдены.</p>}
-      {data && data.topics.length > 0 && (
-        <ul className="rounded-xl border border-border divide-y divide-border">
-          {data.topics.map((item) => (
-            <li key={item.key}>
-              <button type="button" onClick={() => openTopic(item.key)} className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-surface-subtle">
-                <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 wrap-anywhere">
-                    <span className="min-w-0">{item.title}</span>
-                    {item.verified && <BadgeCheck size={17} role="img" aria-label="Верифицировано" className="shrink-0 text-blue-700 dark:text-blue-300" />}
-                  </span>
-                  <span className="block text-meta">{item.topicNumber != null && `№${item.topicNumber} · `}{item.level ?? 'Без уровня'}</span>
-                  <span className="block text-meta">RU · {item.verified ? 'Проверено' : item.hasRu ? 'Черновик' : 'Отсутствует'}{' · '}
-                    EN · {item.verifiedEn ? 'Проверено' : item.hasEn ? 'Черновик' : 'Отсутствует'}</span>
-                  <span className="block text-meta">Понятно: {item.clear ?? 0} · Непонятно: {item.unclear ?? 0}</span>
-                </span>
-                <span className="shrink-0 text-sm font-medium text-accent">Редактировать</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex gap-2">
-        {page.offset > 0 && <Button variant="secondary" size="sm" onClick={() => loadPage(page.q, Math.max(0, page.offset - 50))}>Назад</Button>}
-        {nextOffset != null && <Button variant="secondary" size="sm" onClick={() => loadPage(page.q, nextOffset)}>Далее</Button>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="w-36"><SegmentedControl options={languages} value={language} onChange={setLanguage} /></div>
+        {selected.length > 0 && <div className="flex flex-wrap items-center gap-2">
+          <span className="text-meta">Выбрано {selected.length}</span>
+          <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Снять выбор</Button>
+          <Button size="sm" onClick={() => setReview([...selected])}>Проверить выбранные</Button>
+        </div>}
       </div>
+      {copyStatus && <p role="status" className="text-meta">{copyStatus}</p>}
+      {data && <DataTable rows={data} columns={columns} rowKey={(item) => item.key}
+        label="Темы и материалы" empty="Темы не найдены." />}
+      {review && <QuickTopicReview keys={review} language={language} curriculum={curriculum}
+        onClose={() => setReview(undefined)} onChanged={() => loadPage(page.q)} />}
+      {manualPrompt && <Dialog open headline="Промпт для генерации" onOpenChange={(open) => { if (!open) setManualPrompt(undefined); }}
+        actions={<Button size="sm" onClick={() => setManualPrompt(undefined)}>Закрыть</Button>}>
+        <label className="grid gap-2 text-sm">Скопируйте промпт вручную
+          <textarea readOnly rows={10} className={`${field} w-full py-2`} value={manualPrompt}
+            onFocus={(event) => event.currentTarget.select()} />
+        </label>
+      </Dialog>}
     </section>
   );
 }
