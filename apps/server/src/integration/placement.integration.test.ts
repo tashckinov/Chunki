@@ -307,6 +307,26 @@ it('shows unassigned curriculum topics by number and keeps the lesson key when e
     expect((await getTopicForReview(entry.key))?.verified).toBe(false);
     expect(await setTopicVerification(entry.key, true, study)).toBeNull();
     await updateTopicStudyForReview(entry.key, study);
+    const en = { explanation: 'Bread is food.', keyPoints: ['Bread is usually uncountable.'] };
+    const { topicStudyImportSchema, selectTopicStudy } = await import('@app/shared');
+    expect(topicStudyImportSchema.safeParse(study).success).toBe(true);
+    expect(topicStudyImportSchema.safeParse({ ...study, en }).success).toBe(true);
+    expect(topicStudyImportSchema.safeParse({ en }).success).toBe(true);
+    expect(topicStudyImportSchema.safeParse({ ...study, en: { ...en, explanation: '' } }).success).toBe(false);
+    expect(selectTopicStudy(study, 'en')).toEqual({ language: 'ru', study });
+    expect(selectTopicStudy({ ...study, en }, 'en')).toMatchObject({ language: 'en', study: en });
+    expect(selectTopicStudy({ ...study, explanation: '', en }, 'ru')).toMatchObject({ language: 'en', study: en });
+    expect(await setTopicVerification(entry.key, true, study)).toEqual({ verified: true });
+    expect(await updateTopicStudyForReview(entry.key, { en })).toEqual({ ...study, en });
+    expect(await getTopicForReview(entry.key)).toMatchObject({ verified: true, verifiedEn: false });
+    expect(await setTopicVerification(entry.key, true, { ...study, en }, 'en')).toEqual({ verified: true });
+    const englishRevision = { ...en, explanation: 'Some bread, please.' };
+    await updateTopicStudyForReview(entry.key, { en: englishRevision });
+    expect(await getTopicForReview(entry.key)).toMatchObject({ verified: true, verifiedEn: false, study: { ...study, en: englishRevision } });
+    await setTopicVerification(entry.key, true, { ...study, en: englishRevision }, 'en');
+    await updateTopicStudyForReview(entry.key, { ...study, explanation: 'Хлеб — еда.' });
+    expect(await getTopicForReview(entry.key)).toMatchObject({ verified: false, verifiedEn: true });
+    await updateTopicStudyForReview(entry.key, study);
     const updated = await updateCurriculumTopic({ ...created, title: 'Новое название ' + id, level: 'A2', category: 'Grammar' });
     expect(updated).toMatchObject({ id, topic_number: created.topic_number });
     expect(await getTopicForReview(entry.key)).toMatchObject({
@@ -713,5 +733,42 @@ it('allows one test on the free tariff with the learning program disabled', asyn
     await pool.query('DELETE FROM users WHERE id = $1', [id]);
     await pool.query('UPDATE subscription_tariffs SET allow_program = $2, monthly_placement_limit = $3 WHERE id = $1',
       [tariff.id, tariff.allow_program, tariff.monthly_placement_limit]);
+  }
+});
+
+it('stores language and study days independently and applies the schedule to the daily plan', async () => {
+  const { fastify } = await import('fastify');
+  const { default: cookie } = await import('@fastify/cookie');
+  const { createSession } = await import('../modules/auth/session.js');
+  const { programRoutes } = await import('../modules/program/routes.js');
+  const app = fastify();
+  const { rows: [{ id }] } = await pool.query<{ id: string }>('INSERT INTO users (is_admin) VALUES (true) RETURNING id');
+  try {
+    await app.register(cookie);
+    await app.register(programRoutes, { prefix: '/api/program' });
+    const { token } = await createSession(id, null);
+    const headers = { authorization: 'Bearer ' + token };
+    const url = '/api/program/learning-preferences';
+    const read = () => app.inject({ url, headers });
+    const save = (payload: object) => app.inject({ method: 'PATCH', url, headers, payload });
+    expect((await read()).json()).toEqual({ language: 'ru', days: null });
+    expect((await save({ days: [1, 1] })).statusCode).toBe(400);
+    const weekday = (new Date().getUTCDay() + 6) % 7;
+    const anotherDay = (weekday + 1) % 7;
+    expect((await save({ days: [anotherDay] })).json()).toEqual({ language: 'ru', days: [anotherDay] });
+    expect((await save({ language: 'en' })).json()).toEqual({ language: 'en', days: [anotherDay] });
+
+    const placement = await submitPlacementTest(id, {
+      fromLevel: null, toLevel: 'B1', purpose: [], mcqAnswers: {}, open9: '', open10: '', essay: '',
+    });
+    expect(placement.kind).toBe('ok');
+    const plan = () => app.inject({ method: 'POST', url: '/api/program/daily-plan', headers, payload: { timeZone: 'UTC' } });
+    expect((await plan()).json()).toMatchObject({ plan: { dayOff: true, steps: [] } });
+    expect((await save({ days: [weekday] })).json()).toEqual({ language: 'en', days: [weekday] });
+    expect((await plan()).json().plan.steps).not.toHaveLength(0);
+    expect((await pool.query('SELECT 1 FROM study_reminders WHERE user_id = $1', [id])).rowCount).toBe(0);
+  } finally {
+    await app.close();
+    await pool.query('DELETE FROM users WHERE id = $1', [id]);
   }
 });

@@ -18,6 +18,7 @@ export interface UserTopicSummary {
 
 export interface DailyLearningPlan {
   day: string;
+  dayOff?: boolean;
   steps: { topic: UserTopicSummary; kind: 'review' | 'new'; done: boolean }[];
 }
 

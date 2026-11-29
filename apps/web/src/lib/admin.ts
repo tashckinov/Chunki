@@ -257,13 +257,16 @@ export interface AdminCatalogTopic extends TopicIdentity {
   curriculumId: string | null;
   curriculumSlot: boolean;
   verified: boolean;
+  verifiedEn?: boolean;
+  hasRu?: boolean;
+  hasEn?: boolean;
   ratings?: { clear: number; unclear: number };
   variants?: Pick<AdminCatalogTopic, 'key' | 'title' | 'curriculumSlot'>[];
 }
 
 export function fetchAdminTopicCatalog(q: string, offset: number) {
   const query = new URLSearchParams({ q, offset: String(offset) });
-  return getJson<{ topics: (TopicIdentity & { topicNumber?: number | null; clear: number; unclear: number; verified: boolean })[]; nextOffset: number | null }>(`/api/admin/topic-catalog?${query}`);
+  return getJson<{ topics: (TopicIdentity & { topicNumber?: number | null; clear: number; unclear: number; verified: boolean; verifiedEn: boolean; hasRu: boolean; hasEn: boolean })[]; nextOffset: number | null }>(`/api/admin/topic-catalog?${query}`);
 }
 
 export async function fetchAdminCatalogTopic(key: string) {
@@ -288,11 +291,11 @@ export async function saveCurriculumTopic({ id, title, level, category, objectiv
   })).topic;
 }
 
-export function setAdminTopicVerification(key: string, verified: boolean, study: TopicStudyContent | null) {
-  return patchJson<{ verified: boolean }>(`/api/admin/topic-catalog/${encodeURIComponent(key)}/verification`, { verified, study });
+export function setAdminTopicVerification(key: string, verified: boolean, study: TopicStudyContent | null, language: 'ru' | 'en' = 'ru') {
+  return patchJson<{ verified: boolean }>(`/api/admin/topic-catalog/${encodeURIComponent(key)}/verification`, { verified, study, language });
 }
 
-export async function saveAdminTopicStudy(key: string, study: TopicStudyContent) {
+export async function saveAdminTopicStudy(key: string, study: Pick<TopicStudyContent, 'explanation' | 'keyPoints'> | TopicStudyContent | { en: NonNullable<TopicStudyContent['en']> }) {
   return (await patchJson<{ study: TopicStudyContent }>(`/api/admin/topic-catalog/${encodeURIComponent(key)}/study`, study)).study;
 }
 

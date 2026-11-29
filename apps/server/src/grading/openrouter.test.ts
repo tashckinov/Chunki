@@ -103,7 +103,9 @@ describe('OpenRouter grammar grading', () => {
 
   it('requests ChatMD in topic explanations and accepts empty supplementary fields', async () => {
     const explanation = ':::question\nI bought ___ book.\n+ a | Впервые.\n- the | Книга уже известна.\n:::';
-    const study = { explanation, keyPoints: [], contrastExamples: [], exampleChunks: [] };
+    const study = { explanation, keyPoints: [], contrastExamples: [], exampleChunks: [],
+      en: { explanation: ':::question\nI bought ___ book.\n+ a | First mention.\n- the | The book is not known yet.\n:::', keyPoints: [] },
+    };
     create.mockResolvedValue(completion(study, 'tool_calls', 'submit_topic_study'));
 
     const result = await grader.generateTopicStudy({ key: 'articles', title: 'Старое название', category: 'Грамматика', level: 'A2' }, {
@@ -122,6 +124,7 @@ describe('OpenRouter grammar grading', () => {
     expect(instruction).toContain('"level":"A2"');
     expect(instruction).toContain('a и an');
     expect(instruction).not.toContain('Старое название');
+    expect(instruction).toContain('en.explanation and en.keyPoints');
   });
 
 

@@ -2,7 +2,7 @@ import { useAppStore } from '../store/appStore';
 import { Button } from '../components/ui/Button';
 
 export function ResultScreen() {
-  const { placementResult, placementResultOwner, placementResultGoal, placementResultSkipSchedule, gradingError, user, authChecked, to, goSchedule, go } = useAppStore();
+  const { placementResult, placementResultOwner, placementResultGoal, placementResultSkipSchedule, placementResultIsHistorical, gradingError, user, authChecked, to, goSchedule, go } = useAppStore();
   const goal = placementResultGoal ?? to;
 
   if (!authChecked && !user) return null;
@@ -95,8 +95,10 @@ export function ResultScreen() {
         <div className="text-body-secondary">Тем в программе до {goal} по результатам теста: {placementResult.topics.length}.</div>
       )}
       <Button size="lg" onClick={placementResultSkipSchedule ? () => go('program') : goSchedule} className="w-full">
-        {placementResultSkipSchedule ? 'К программе' : 'Настроить расписание'}
+        {placementResultSkipSchedule ? 'К программе' : 'Настроить обучение'}
       </Button>
+      {placementResultSkipSchedule && !placementResultIsHistorical &&
+        <Button size="sm" variant="ghost" onClick={goSchedule}>Изменить настройки обучения</Button>}
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { learningPreferencesPatchSchema } from '@app/shared';
+import { getLearningPreferences, updateLearningPreferences } from './learningPreferences.js';
 import { resetLearningProgress } from './resetProgress.js';
 import { getDailyLearningPlan } from './dailyLearningPlan.js';
 import { listLearningModules } from './learningModules.js';
@@ -51,6 +53,17 @@ export const programRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', { preHandler: requireAuthenticatedSession }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     return getProgramForUser(request.session!.userId);
+  });
+
+  app.get('/learning-preferences', { preHandler: requireAuthenticatedSession }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return getLearningPreferences(request.session!.userId);
+  });
+
+  app.patch('/learning-preferences', { preHandler: requireAuthenticatedSession }, async (request, reply) => {
+    const input = learningPreferencesPatchSchema.safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ error: 'invalid_request' });
+    return updateLearningPreferences(request.session!.userId, input.data);
   });
 
   app.post('/reset-progress', { preHandler: requireAuthenticatedSession }, async (request, reply) => {

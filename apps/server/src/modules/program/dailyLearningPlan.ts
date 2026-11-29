@@ -1,12 +1,18 @@
+import { getLearningPreferences } from './learningPreferences.js';
 import { resolveEffectiveTariff } from '../subscriptionTariffs/service.js';
 import { pool } from '../../db/pool.js';
 import { getProgramForUser } from './service.js';
 
 export async function getDailyLearningPlan(userId: string, timeZone: string) {
-  const day = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone }).format(new Date());
+  const instant = new Date();
+  const day = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone }).format(instant);
   if (!(await resolveEffectiveTariff(userId)).allowProgram) return null;
   const program = await getProgramForUser(userId);
   if (program.status !== 'active' || !program.placement.history.length || program.needsProgramBuild) return null;
+
+  const { days } = await getLearningPreferences(userId);
+  const weekday = (new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7;
+  if (days && !days.includes(weekday)) return { day, steps: [], dayOff: true };
 
   const topics = new Map(program.topics.map((topic) => [topic.id, topic]));
   const recommended = program.topics.filter(({ source }) => source !== 'self');

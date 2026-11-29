@@ -155,6 +155,7 @@ interface AppState {
   placementResultOwner: string | null;
   placementResultGoal: CEFRLevel | null;
   placementResultSkipSchedule: boolean;
+  placementResultIsHistorical: boolean;
   placementOverview: PlacementOverview | null;
 
   days: number[]; // 0=Пн .. 6=Вс
@@ -373,6 +374,7 @@ export const useAppStore = create<AppState>()(
       placementResultOwner: null,
       placementResultGoal: null,
       placementResultSkipSchedule: false,
+      placementResultIsHistorical: false,
       placementOverview: null,
 
       days: [1, 3, 5],
@@ -579,7 +581,7 @@ export const useAppStore = create<AppState>()(
           if (get().user?.id !== user.id) return;
           track(user.id, 'placement_result_viewed', { contentId: testVariant.id, journeyId: submissionId });
           set({
-            placementResult: result, placementResultOwner: user.id, placementResultGoal: to, placementResultSkipSchedule: testFromProgram,
+            placementResult: result, placementResultOwner: user.id, placementResultGoal: to, placementResultSkipSchedule: testFromProgram, placementResultIsHistorical: false,
             grading: false, checkingContext: null, screen: 'result', programTopics: topics,
             testVariant: null, testDraftOwner: null, testSubmissionId: null, testPart: 1, qi: 0, mcqAnswers: {}, open9: '', open10: '', essay: '',
           });
@@ -605,6 +607,10 @@ export const useAppStore = create<AppState>()(
       finishSchedule: async () => {
         const userId = get().user?.id;
         if (!userId) return;
+        if (get().placementResultSkipSchedule) {
+          get().goProgram();
+          return;
+        }
         const isPremium = await get().refreshPaymentStatus();
         if (get().user?.id !== userId || get().screen !== 'schedule') return;
         set({ screen: isPremium === false ? 'paywall' : 'program' });
@@ -731,7 +737,7 @@ export const useAppStore = create<AppState>()(
         const { summary, result } = await fetchPlacementResult(id);
         if (get().user?.id !== userId || get().screen !== 'program') return;
         track(userId, 'placement_result_viewed', { contentId: summary.variantId, journeyId: id });
-        set({ placementResult: result, placementResultOwner: userId, placementResultGoal: summary.goal, placementResultSkipSchedule: true, screen: 'result' });
+        set({ placementResult: result, placementResultOwner: userId, placementResultGoal: summary.goal, placementResultSkipSchedule: true, placementResultIsHistorical: true, screen: 'result' });
       },
       openTopic: async (userTopicId, mode = 'study', session) => {
         const { user, programTopics } = get();
