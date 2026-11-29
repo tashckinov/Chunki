@@ -162,7 +162,7 @@ export function ProgramCatalogPanel() {
             </div>
           </header>
           {topic.variants && topic.variants.length > 0 && (
-            <details key={topic.key} className="rounded-xl border border-border px-4 py-3">
+            <details key={`variants:${topic.key}`} className="rounded-xl border border-border px-4 py-3">
               <summary className="cursor-pointer font-medium">Другие материалы этой темы</summary>
               <ul className="mt-2 divide-y divide-border">
                 {topic.variants.map((variant) => (
@@ -177,9 +177,9 @@ export function ProgramCatalogPanel() {
               </ul>
             </details>
           )}
-          <TopicSuggestions key={topic.key} topicKey={topic.key} />
+          <TopicSuggestions key={`suggestions:${topic.key}`} topicKey={topic.key} />
           {curriculumLoading ? <p role="status" className="text-body-secondary">Загружаем учебную цель…</p> : (
-            <TopicStudyEditor key={topic.key} topic={topic} curriculum={linked} study={topic.study} onStudySaved={(study) => {
+            <TopicStudyEditor key={`editor:${topic.key}`} topic={topic} curriculum={linked} study={topic.study} onStudySaved={(study) => {
               setTopic((current) => current?.key === topic.key ? {
                 ...current, study,
                 verified: current.verified && JSON.stringify(current.study) === JSON.stringify(study),

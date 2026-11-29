@@ -160,7 +160,7 @@
 
 .chatmd-pattern {
   display: grid;
-  grid-template-columns: minmax(2.5rem, min(20%, 5rem)) minmax(0, 1fr);
+  grid-template-columns: min(34%, 12rem) minmax(0, 1fr);
   column-gap: 0.875rem;
   align-items: start;
   padding-block: 0.75rem;
@@ -173,6 +173,10 @@
 .chatmd-pattern dt,
 .chatmd-pattern-explanation {
   font-weight: 650;
+}
+
+.chatmd-pattern dt {
+  overflow-wrap: anywhere;
 }
 
 .chatmd-pattern dd {
